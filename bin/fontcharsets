@@ -1,0 +1,123 @@
+#!/usr/bin/env -S fontforge -quiet -lang=py -script
+# -*- mode: python; coding: utf-8 -*-
+#####################################
+import fontforge, os, argparse, re, unicodedata
+
+sys.path.append("%s/git/dse.d/pycharsets/lib" % os.environ["HOME"])
+
+from pycharsets import \
+    AGL, AGLFN, CP_437, MES_1, MES_2, MES_3B, SECS, W1G, WGL4, \
+    WINDOWS_1252, ZAPF_DINGBATS, CHARSETS, CHARSET_DICT, \
+    get_charset
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("filename", nargs="+")
+    parser.add_argument("--not-included", type=str, nargs='?')
+    parser.add_argument("--list-chars", action="store_true")
+    parser.add_argument("--missing", action="store_true")
+    parser.add_argument("--include-agl", action="store_true")
+    parser.add_argument("--include-mes-2", action="store_true")
+    parser.add_argument("--include-mes-3b", action="store_true")
+    parser.add_argument("--include-zapf-dingbats", "--include-dingbats", action="store_true")
+    parser.add_argument("--all-charsets", "--all", action="store_true")
+    args = parser.parse_args()
+
+    not_included = None
+    not_included_abbrs = []
+
+    charsets = CHARSETS
+
+    # Some charsets are excluded by default because I deemed them too
+    # big.
+    if not args.all_charsets:
+        if not args.include_agl:
+            charsets = [charset for charset in charsets if charset["abbr"] != "AGL"]
+        if not args.include_zapf_dingbats:
+            charsets = [charset for charset in charsets if charset["abbr"] != "Zapf Dingbats"]
+        if not args.include_mes_3b:
+            charsets = [charset for charset in charsets if charset["abbr"] != "MES-3B"]
+        if not args.include_mes_2:
+            charsets = [charset for charset in charsets if charset["abbr"] != "MES-2"]
+
+    if args.not_included is not None:
+        not_included = [str for str in re.split(r'\s*,\s*|\s+', args.not_included) if re.match(r'\S', str)]
+        if not len(not_included):
+            not_included = [charset["keys"][0] for charset in charsets]
+        all_chars = []
+        for key in not_included:
+            if key not in CHARSET_DICT:
+                raise Exception("invalid charset name: %s" % key)
+            all_chars += CHARSET_DICT[key]["list"]
+            not_included_abbrs += [CHARSET_DICT[key]["abbr"]]
+
+    for charset in charsets:
+        charset["list"] = [c for c in charset["list"] if c not in range(0xfb00, 0xfb05)]
+
+    for filename in args.filename:
+        font = fontforge.open(filename)
+        print(f"{filename}:")
+        glyph_codes = [glyph.unicode for glyph in font.glyphs() if glyph.unicode >= 32 and glyph.unicode != 127]
+        glyph_codes = sorted(list(set(glyph_codes)))
+        included = []
+
+        # monospace fonts don't do ligatures
+        glyph_codes = [c for c in glyph_codes if c not in range(0xfb00, 0xfb05)]
+
+        for charset in charsets:
+            included += charset["list"]
+            charset_name = charset["name"]
+            charset_abbr = charset["abbr"]
+            charset_list = charset["list"]
+            charset_len = len(charset_list)
+            glyph_codes_in_charset = [code for code in glyph_codes if code in charset_list]
+            subset_len = len(glyph_codes_in_charset)
+            pct = subset_len / charset_len * 100
+            print(f"{charset_name:<40s}  {subset_len:4d} of {charset_len:4d}: {pct:5.1f}")
+        if args.not_included is not None:
+            not_included = sorted(list(set([code for code in glyph_codes if code not in included])))
+            print("Codes not in %s:" % ", ".join(not_included_abbrs))
+            for code in not_included:
+                print_line_for_code(code)
+        if args.list_chars:
+            codes = sorted(list(set([glyph.unicode for glyph in font.glyphs() if glyph.unicode >= 32 and glyph.unicode != 127])))
+            for code in codes:
+                print_line_for_code(code, end="")
+                char_charsets = ",".join([
+                    charset["abbr"] for charset in charsets if code in charset["list"]
+                ])
+                print("  " + char_charsets)
+        if args.missing:
+            missing_codes = []
+            missing_from = {}
+            for charset in charsets:
+                these_missing_codes = sorted(list(set([code for code in charset["list"] if code not in glyph_codes and code >= 32 and code != 127])))
+                missing_codes += these_missing_codes
+                for code in these_missing_codes:
+                    if code not in missing_from:
+                        missing_from[code] = []
+                    missing_from[code].append(charset)
+            if not len(missing_codes):
+                continue
+            print(f"Missing glyphs:")
+            for code in missing_codes:
+                print_line_for_code(code, end="")
+                char_charsets = ",".join([
+                    charset["abbr"] for charset in missing_from[code]
+                ])
+                print("  " + char_charsets)
+        font.close()
+
+def print_line_for_code(code, end="\n"):
+    u = "U+%04X" % code
+    c = chr(code)
+    try:
+        n = unicodedata.name(c)
+    except ValueError:
+        n = "(no name)"
+    if end == "":
+        print(f"    {u:<8s}  {c}  {n:<80s}", end=end)
+    else:
+        print(f"    {u:<8s}  {c}  {n}", end=end)
+
+main()
