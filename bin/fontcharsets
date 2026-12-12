@@ -21,6 +21,7 @@ def main():
     parser.add_argument("--include-mes-3b", action="store_true")
     parser.add_argument("--include-zapf-dingbats", "--include-dingbats", action="store_true")
     parser.add_argument("--all-charsets", "--all", action="store_true")
+    parser.add_argument("--include-ligatures", action="store_true")
     args = parser.parse_args()
 
     not_included = None
@@ -51,8 +52,9 @@ def main():
             all_chars += CHARSET_DICT[key]["list"]
             not_included_abbrs += [CHARSET_DICT[key]["abbr"]]
 
-    for charset in charsets:
-        charset["list"] = [c for c in charset["list"] if c not in range(0xfb00, 0xfb05)]
+    if not args.include_ligatures:
+        for charset in charsets:
+            charset["list"] = [c for c in charset["list"] if c not in range(0xfb00, 0xfb05)]
 
     for filename in args.filename:
         font = fontforge.open(filename)
@@ -100,6 +102,7 @@ def main():
             if not len(missing_codes):
                 continue
             print(f"Missing glyphs:")
+            missing_codes = sorted(list(set(missing_codes)))
             for code in missing_codes:
                 print_line_for_code(code, end="")
                 char_charsets = ",".join([
